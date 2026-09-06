@@ -1,0 +1,214 @@
+# Portable end-to-end configuration for EGSciQA synthetic data generation.
+# Copy to pipeline_config.yaml, then edit the model and source-data settings.
+variables:
+  run_dir: ./runs/example
+  model_endpoint: http://localhost:8000/v1
+  model_name: your-instruct-model
+
+  # Input document collection.
+  source_parquet: ${run_dir}/docs.parquet
+
+  # Intermediate document artifacts.
+  document_clusters_jsonl: ${run_dir}/final.document_clusters.jsonl
+  document_clusters_summary_json: ${run_dir}/final.document_clusters.summary.json
+  document_clusters_parquet: ${run_dir}/docs_clusters.parquet
+  document_single_parquet: ${run_dir}/docs_single.parquet
+  document_cards_jsonl: ${run_dir}/final.document_cards.jsonl
+  cluster_cards_jsonl: ${run_dir}/final.cluster_cards.jsonl
+
+  # Question, evidence, and quality artifacts.
+  questions_registry_jsonl: ${run_dir}/final.questions_registry.jsonl
+  retrieval_traces_jsonl: ${run_dir}/final.retrieval_traces.jsonl
+  question_evidence_jsonl: ${run_dir}/final.question_evidence.jsonl
+  question_groundability_eval_jsonl: ${run_dir}/final.question_groundability_eval.jsonl
+
+  # CoT and final SFT artifacts.
+  cot_samples_with_agreement_jsonl: ${run_dir}/final.cot_samples_with_agreement.jsonl
+  universal_self_consistency_jsonl: ${run_dir}/final.universal_self_consistency.jsonl
+  final_training_dataset_full_jsonl: ${run_dir}/final.training_dataset.full.jsonl
+  final_training_dataset_filtered_jsonl: ${run_dir}/final.training_dataset.filtered.jsonl
+
+models:
+  document_card_extractor:
+    endpoint: ${model_endpoint}
+    name: ${model_name}
+  question_generator:
+    endpoint: ${model_endpoint}
+    name: ${model_name}
+  groundability_judge:
+    endpoint: ${model_endpoint}
+    name: ${model_name}
+  agentic_retriever:
+    endpoint: ${model_endpoint}
+    name: ${model_name}
+  generator:
+    endpoint: ${model_endpoint}
+    name: ${model_name}
+  usc_selector:
+    endpoint: ${model_endpoint}
+    name: ${model_name}
+
+pipeline:
+  python_executable: python
+  working_directory: .
+  stop_on_error: true
+  build_final_artifact: true
+  final_artifact_full_output_path: ${final_training_dataset_full_jsonl}
+  final_artifact_filtered_output_path: ${final_training_dataset_filtered_jsonl}
+  min_trace_quality_score: 0.65
+  stage_order:
+    - document_clustering
+    - document_card_generation
+    - claim_question_generation
+    - agentic_rag
+    - aggregate_questions_w_evidence
+    - question_eval
+    - cot_sampling
+    - universal_self_consistency
+
+stages:
+  document_clustering:
+    enabled: true
+    module: stages.document_clustering.main
+    args:
+      parquet_path: ${source_parquet}
+      output_path: ${document_clusters_jsonl}
+      summary_json: ${document_clusters_summary_json}
+      clustered_parquet: ${document_clusters_parquet}
+      single_parquet: ${document_single_parquet}
+      method: keyword
+      text_columns: [resumo_pt]
+      keyword_columns: [dc.subject]
+      n_clusters: 24
+      min_cluster_size: 2
+      max_cluster_size: 8
+      embedding_model: PORTULAN/serafim-335m-portuguese-pt-sentence-encoder-ir
+      device: cpu
+
+  document_card_generation:
+    enabled: true
+    module: stages.document_card_generation.main
+    model: document_card_extractor
+    args:
+      input_parquet: ${document_clusters_parquet}
+      document_cards_output: ${document_cards_jsonl}
+      cluster_cards_output: ${cluster_cards_jsonl}
+      sampling_config: THINKING_OFF_GENERAL
+      max_tokens: 2048
+      max_extra_text_chars: 8000
+      concurrency: 16
+      no_tqdm: false
+      progress_every: 10
+      debug_raw_dir: null
+
+  claim_question_generation:
+    enabled: true
+    module: stages.claim_question_generation.main
+    model: question_generator
+    args:
+      parquet_path: ${document_single_parquet}
+      clustered_parquet_path: ${document_clusters_parquet}
+      cluster_cards_jsonl: ${cluster_cards_jsonl}
+      output_path: ${questions_registry_jsonl}
+      document_selection: all
+      n_min_claim: 1
+      n_max_claim: 2
+      n_questions: 2
+      cluster_n_min_claim: 1
+      cluster_n_max_claim: 2
+      cluster_n_questions: 2
+      max_cluster_context_chars: 24000
+      subsample_size: null
+      sampling_config: THINKING_OFF_GENERAL
+      max_tokens: 4096
+      system_prompt: null
+      concurrency: 16
+      no_tqdm: false
+      progress_every: 10
+      debug_raw_dir: null
+
+  agentic_rag:
+    enabled: true
+    module: stages.evidence_retrieval.retriever
+    model: agentic_retriever
+    args:
+      claims_questions_jsonl: ${questions_registry_jsonl}
+      parquet_path: ${source_parquet}
+      output_path: ${retrieval_traces_jsonl}
+      mode: sections
+      max_turns: 6
+      cluster_retrieval_mode: scientific_hybrid
+      cluster_top_k_per_doc: 3
+      max_cluster_docs: 0
+      max_cluster_evidence_items: 12
+      min_cluster_distinct_docs: 2
+      cluster_hybrid_min_queries: 3
+      cluster_hybrid_max_queries: 8
+      embedding_model: PORTULAN/serafim-335m-portuguese-pt-sentence-encoder-ir
+      embedding_device: auto
+      sampling_config: THINKING_ON
+      max_tokens: 4096
+      concurrency: 4
+
+  aggregate_questions_w_evidence:
+    enabled: true
+    module: stages.evidence_aggregation.main
+    args:
+      evidence_jsonl: ${retrieval_traces_jsonl}
+      claims_jsonl: ${questions_registry_jsonl}
+      output_jsonl: ${question_evidence_jsonl}
+
+  question_eval:
+    enabled: true
+    module: stages.groundability_annotation.main
+    model: groundability_judge
+    args:
+      questions_path: ${questions_registry_jsonl}
+      evidence_path: ${question_evidence_jsonl}
+      output_path: ${question_groundability_eval_jsonl}
+      n_samples: 0
+      seed: 42
+      overwrite: true
+      dry_run: false
+      sampling_config: THINKING_OFF_GENERAL
+      concurrency: 16
+      no_tqdm: false
+      progress_every: 10
+      retries: 3
+      retry_backoff_seconds: 1
+      debug_log_path: null
+      log_all_judge_outputs: false
+
+  cot_sampling:
+    enabled: true
+    module: stages.cot_sampling.main
+    model: generator
+    args:
+      question_eval_path: ${question_groundability_eval_jsonl}
+      questions_path: ${questions_registry_jsonl}
+      evidence_path: ${question_evidence_jsonl}
+      output_path: ${cot_samples_with_agreement_jsonl}
+      skip_non_groundable: false
+      n_cot_samples: 2
+      max_evidence_chars: 18000
+      sampling_config: THINKING_ON
+      max_tokens: 4096
+      concurrency: 16
+      no_tqdm: false
+      progress_every: 10
+
+  universal_self_consistency:
+    enabled: true
+    module: stages.universal_self_consistency.main
+    model: usc_selector
+    args:
+      questions_path: ${questions_registry_jsonl}
+      cot_samples_path: ${cot_samples_with_agreement_jsonl}
+      output_path: ${universal_self_consistency_jsonl}
+      shuffle_seed: 42
+      selection_retries: 2
+      sampling_config: USC_SELECTION
+      max_tokens: 1024
+      concurrency: 16
+      no_tqdm: false
+      progress_every: 10

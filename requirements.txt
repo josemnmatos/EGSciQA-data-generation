@@ -1,0 +1,14 @@
+# Core orchestration and model client
+openai>=1.50.0
+PyYAML>=6.0.1
+tqdm>=4.66.0
+
+# Data processing
+pandas>=2.2.0
+pyarrow>=15.0.0
+
+# Document clustering and evidence retrieval
+numpy>=1.26.0
+torch>=2.2.0
+sentence-transformers>=3.0.0
+langchain-text-splitters>=0.2.0
