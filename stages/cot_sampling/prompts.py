@@ -39,20 +39,15 @@ Formato obrigatório:
 <resposta>
 ...
 </resposta>
-
-Não escrevas <think>, </think> ou raciocínio fora de <raciocinio>.
 """
 
 
 USER_PROMPT_TEMPLATE = """
-EVIDÊNCIA:
-{evidence}
-
-ALEGAÇÃO:
-{claim}
-
 PERGUNTA:
 {question}
+
+EVIDÊNCIA CIENTÍFICA:
+{evidence}
 """.strip()
 
 
@@ -117,29 +112,16 @@ def build_user_prompt(claim, question, evidence):
 
 
 UNIVERSAL_SELF_CONSISTENCY_PROMPT = """
-Gerei as seguintes respostas para a pergunta: {claim}{question}
-
+Foram geradas as seguintes respostas para a pergunta:  {question}
 {responses}
-
 Avalia as respostas dadas.
 Seleciona primeiro a conclusão final mais consistente por maioria.
-Dentro dessa conclusão, escolhe a melhor resposta completa, preferindo a que:
-- tem <raciocinio> e <resposta> válidos;
-- cita IDs de evidência como [E1];
-- usa a evidência sem conhecimento externo;
-- descarta ou qualifica evidência fraca quando necessário;
-- indica limites/incerteza;
-- faz a resposta final decorrer do raciocínio.
-
 Começa a tua resposta com exatamente duas linhas no seguinte formato:
 A resposta mais consistente é a Resposta X.
 Respostas concordantes: X, Y, ... (K/{{n}}).
-
 Onde X é o número da resposta selecionada, X, Y, ... são os números de
 TODAS as respostas que concordam com a conclusão principal da selecionada
 (incluindo ela própria), e K é o total de respostas concordantes.
-
-Depois destas duas linhas, podes adicionar raciocínio opcional.
 """
 
 
@@ -148,7 +130,7 @@ def build_self_consistency_prompt(claim, question, responses):
         response_blocks = []
         for idx, response in enumerate(responses, 1):
             if isinstance(response, dict):
-                trace = _normalize_text(response.get("reasoning_trace"))
+                #trace = _normalize_text(response.get("reasoning_trace"))
                 final = _normalize_text(response.get("final_answer"))
                 valid = response.get("format_valid")
                 cited = response.get("cited_evidence_ids") or []
@@ -162,7 +144,7 @@ def build_self_consistency_prompt(claim, question, responses):
                         f"Formato válido: {valid}\n"
                         f"Evidências citadas: {cited}\n"
                         f"Evidências descartadas: {discarded}\n"
-                        f"<raciocinio>\n{trace}\n</raciocinio>\n\n"
+                    #    f"<raciocinio>\n{trace}\n</raciocinio>\n\n"
                         f"<resposta>\n{final}\n</resposta>"
                     )
                 )
