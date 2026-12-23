@@ -52,4 +52,20 @@ python -m pipeline.orchestrator --config pipeline_config.yaml --dry-run
 
 Outputs are written under `runs/example/` by default. The final artifacts are `final.training_dataset.full.jsonl` and the quality-filtered `final.training_dataset.filtered.jsonl`.
 
+## Thesis & Citation
+
+This work is part of the MSc dissertation [**From Scientific Literature to Structured Reasoning: Automated Supervision for Evidence-Grounded LLMs in Portuguese**](https://josemnmatos.github.io/assets/pdf/msc-thesis.html) (University of Coimbra, September 2026; [PDF](https://josemnmatos.github.io/assets/pdf/Jose_Matos_MSc_Thesis_Compact.pdf), [Estudo Geral](https://hdl.handle.net/10316/124767)).
+
+```bibtex
+@mastersthesis{matos2026egsciqa,
+  title  = {From Scientific Literature to Structured Reasoning: Automated Supervision for Evidence-Grounded {LLMs} in {Portuguese}},
+  author = {Matos, Jos{\'e} Miguel Norte de},
+  school = {University of Coimbra},
+  month  = sep,
+  year   = {2026},
+  url    = {https://josemnmatos.github.io/assets/pdf/msc-thesis.html},
+  note   = {Handle: https://hdl.handle.net/10316/124767}
+}
+```
+
 
